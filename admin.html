@@ -17,6 +17,9 @@
   button,input,select{font:inherit;color:inherit}
   .btn{padding:8px 14px;border-radius:9px;border:1.5px solid var(--line);background:#fff;cursor:pointer;font-weight:550;white-space:nowrap}
   a.btn{text-decoration:none;color:var(--ink);display:inline-block}
+  #editForm textarea{font:inherit;resize:vertical}
+  .btn.danger{color:var(--err)}
+  .btn.danger:hover{border-color:var(--err);background:var(--err-bg)}
   .btn:hover{border-color:#c9d0c7}
   .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
   .btn.small{padding:5px 10px;font-size:13px}
@@ -470,10 +473,10 @@
       `<form class="add" id="addForm"><div class="grid">
         <input type="text" name="book_id" placeholder="Book ID (e.g. SFL-LP-029)" required>
         <input type="text" name="title" placeholder="Title" required>
-        <input type="text" name="author" placeholder="Author">
+        <input type="text" name="author" placeholder="Author (leave empty to find it on Google)">
         <input type="text" name="theme" placeholder="Theme" list="themes">
         <datalist id="themes">${themes.map(t => `<option value="${esc(t)}">`).join("")}</datalist>
-      </div><button class="btn primary" type="submit">Save book</button></form>` +
+      </div><div class="sub" id="addNote" style="margin:-2px 0 10px;min-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div><button class="btn primary" type="submit" id="addSave">Save book</button></form>` +
       table(["Cover", "Book", "Theme", "Status", "With", "Due", "In queue", "Times borrowed", ""],
         rows.map(b => `<tr><td><button class="thumb" data-cover="${esc(b.book_id)}" title="Change cover">${b.cover_url ? `<img src="${esc(b.cover_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : "<span>+</span>"}</button></td>
           <td>${esc(b.title)}<div class="sub">${esc(b.book_id)} · ${esc((b.author || "").trim())}</div></td>
@@ -481,14 +484,41 @@
           <td>${!b.active ? chip("mute", "Hidden") : b.loan ? (isOverdue(b.loan) ? chip("err", "Overdue") : chip("info", "Issued")) : b.held ? chip("warn", "Held for queue") : chip("ok", "Available")}</td>
           <td>${esc(b.holder)}</td><td class="nowrap">${b.loan ? fmt(b.loan.due_date, false) : ""}</td><td>${b.queue || ""}</td><td>${b.times}</td>
           <td class="nowrap"><button class="btn small" data-cover="${esc(b.book_id)}">Cover</button> <button class="btn small" data-qr="${esc(b.book_id)}">QR</button>
-            <button class="btn small" data-hide="${esc(b.book_id)}" data-active="${b.active}">${b.active ? "Hide" : "Show"}</button></td></tr>`));
+            <button class="btn small" data-edit="${esc(b.book_id)}">Edit</button>
+            <button class="btn small" data-hide="${esc(b.book_id)}" data-active="${b.active}">${b.active ? "Hide" : "Show"}</button>
+            <button class="btn small danger" data-del="${esc(b.book_id)}">Delete</button></td></tr>`));
     wireToolbar(() => rows.map(b => ({ "Book ID": b.book_id, Title: b.title, Author: (b.author || "").trim(), Theme: b.theme, Status: !b.active ? "Hidden" : b.loan ? (isOverdue(b.loan) ? "Overdue" : "Issued") : b.held ? "Held for queue" : "Available", With: b.holder, Due: b.loan ? fmt(b.loan.due_date, false) : "", "In queue": b.queue, "Times borrowed": b.times })));
     $("addToggle").addEventListener("click", () => $("addForm").classList.toggle("open"));
-    $("addForm").addEventListener("submit", async (e) => {
+    // When the title is typed and Author is empty, look the author up on Google Books
+    const addF = $("addForm");
+    addF.elements.title.addEventListener("blur", async () => {
+      const t = addF.elements.title.value.trim();
+      if (t.length < 2 || addF.elements.author.value.trim()) return;
+      $("addNote").textContent = "Looking up the author on Google Books…";
+      const g = await googleLookup(t);
+      if (g && g.author && !addF.elements.author.value.trim()) {
+        addF.elements.author.value = g.author; addF._found = g;
+        $("addNote").innerHTML = `Author found on Google Books: <b>${esc(g.author)}</b>${g.title && g.title.toLowerCase() !== t.toLowerCase() ? ` (for “${esc(g.title)}”)` : ""} – please check it's right.`;
+      } else $("addNote").textContent = g ? "" : "No author found on Google Books – you can type it yourself or leave it empty.";
+    });
+    addF.addEventListener("submit", async (e) => {
       e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); Object.keys(f).forEach(k => f[k] = f[k].trim());
+      if (!f.book_id || !f.title) return toast("Book ID and Title are required");
+      $("addSave").disabled = true;
+      let g = addF._found && addF._found.author === f.author ? addF._found : null;
+      if (!f.author) {
+        $("addNote").textContent = "Looking up the author on Google Books…";
+        g = await googleLookup(f.title);
+        if (g && g.author) f.author = g.author;
+      }
+      if (g && g.cover) f.cover_url = g.cover;          // bonus: cover and description from the same match
+      if (g && g.desc) f.description = g.desc;
+      if (!f.author) delete f.author;
+      if (!f.theme) delete f.theme;
       const { error } = await sb.from("books").insert(f);
+      $("addSave").disabled = false;
       if (error) return toast(error.code === "23505" ? "That Book ID already exists" : "Failed: " + error.message);
-      toast("Book added"); loadAll();
+      toast(`Book added${g && g.author ? " – author from Google Books: " + g.author : ""}`); loadAll();
     });
     document.querySelectorAll("[data-cover]").forEach(x => x.addEventListener("click", () => openCoverModal(x.dataset.cover)));
     $("findCovers").addEventListener("click", findAllCovers);
@@ -496,6 +526,8 @@
       const book = S.books.find(x => x.book_id === b.dataset.qr);
       openQrModal(scanUrl() + "?book=" + encodeURIComponent(book.book_id), book.title, book.book_id);
     }));
+    document.querySelectorAll("[data-edit]").forEach(x => x.addEventListener("click", () => openEditBook(x.dataset.edit)));
+    document.querySelectorAll("[data-del]").forEach(x => x.addEventListener("click", () => deleteBook(x.dataset.del)));
     document.querySelectorAll("[data-hide]").forEach(b => b.addEventListener("click", async () => {
       const { error } = await sb.from("books").update({ active: b.dataset.active !== "true" }).eq("book_id", b.dataset.hide);
       if (error) return toast("Failed: " + error.message); loadAll();
@@ -705,6 +737,85 @@
     } catch (e) {
       console.error(e); status("Failed: " + (e.message || e)); btn.disabled = false;
     }
+  }
+
+  // ---------------- Look up a book on Google Books ----------------
+  async function googleLookup(title, author) {
+    const q = `intitle:${String(title).replace(/\(copy \d+\)/i, "").trim()}` + (author ? ` inauthor:${author}` : "");
+    try {
+      const r = await fetch("https://www.googleapis.com/books/v1/volumes?maxResults=5&printType=books&q=" + encodeURIComponent(q));
+      const j = await r.json();
+      const it = (j.items || []).find(i => (i.volumeInfo || {}).authors) || (j.items || [])[0];
+      if (!it) return null;
+      const v = it.volumeInfo || {}, im = v.imageLinks || {};
+      const img = im.thumbnail || im.smallThumbnail;
+      return { title: v.title || "", author: (v.authors || []).join(", "),
+               cover: img ? img.replace(/^http:/, "https:").replace("&edge=curl", "") : null,
+               desc: String(v.description || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 1500) || null };
+    } catch (e) { console.warn("Google Books", e); return null; }
+  }
+
+  // ---------------- Edit a book ----------------
+  function openEditBook(id) {
+    const b = S.books.find(x => x.book_id === id); if (!b) return;
+    const themes = [...new Set(S.books.map(x => x.theme).filter(Boolean))].sort();
+    const inp = 'style="width:100%;padding:9px 12px;border:1.5px solid var(--line);border-radius:9px;margin:4px 0 12px"';
+    $("modalBox").classList.add("wide");
+    $("modalBox").innerHTML = `<form id="editForm" style="text-align:left">
+      <h3 style="margin:0 0 14px">Edit book</h3>
+      <label class="sub">Book ID</label><input name="book_id" value="${esc(b.book_id)}" required ${inp}>
+      <label class="sub">Title</label><input name="title" value="${esc(b.title)}" required ${inp}>
+      <label class="sub">Author</label>
+      <div style="display:flex;gap:8px;align-items:center"><input name="author" value="${esc((b.author || "").trim())}" ${inp.replace("margin:4px 0 12px", "margin:4px 0")}>
+        <button type="button" class="btn small" id="findAuthor" style="white-space:nowrap">Find on Google</button></div>
+      <div class="sub" id="editNote" style="margin:4px 0 12px"></div>
+      <label class="sub">Theme</label><input name="theme" value="${esc(b.theme || "")}" list="editThemes" ${inp}>
+      <datalist id="editThemes">${themes.map(t => `<option value="${esc(t)}">`).join("")}</datalist>
+      <label class="sub">Description <span style="opacity:.7">(shown on the book's page)</span></label>
+      <textarea name="description" rows="4" ${inp}>${esc(b.description || "")}</textarea>
+      <div class="sub" style="margin:-4px 0 14px">Changing the Book ID also updates all its loans and queue records. Reprint its QR sticker if it has one.</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="editCancel">Cancel</button><button class="btn primary" id="editSave">Save changes</button></div>
+    </form>`;
+    $("modal").classList.add("open");
+    const close = () => { $("modal").classList.remove("open"); $("modalBox").classList.remove("wide"); };
+    $("editCancel").addEventListener("click", close);
+    const f = $("editForm");
+    $("findAuthor").addEventListener("click", async () => {
+      $("editNote").textContent = "Searching Google Books…";
+      const g = await googleLookup(f.elements.title.value.trim());
+      if (g && g.author) { f.elements.author.value = g.author; $("editNote").innerHTML = `Found: <b>${esc(g.author)}</b>${g.title ? ` (for “${esc(g.title)}”)` : ""} – check it's right, then Save.`; }
+      else $("editNote").textContent = "No author found on Google Books.";
+    });
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const upd = { book_id: f.elements.book_id.value.trim(), title: f.elements.title.value.trim(), author: f.elements.author.value.trim() || null,
+                    theme: f.elements.theme.value.trim() || null, description: f.elements.description.value.trim() || null };
+      if (!upd.book_id || !upd.title) return toast("Book ID and Title are required");
+      $("editSave").disabled = true;
+      const { error } = await sb.from("books").update(upd).eq("book_id", id);
+      $("editSave").disabled = false;
+      if (error) return toast(error.code === "23505" ? "Another book already has that Book ID" : "Failed: " + error.message);
+      close(); toast("Book updated"); loadAll();
+    });
+  }
+
+  // ---------------- Delete a book ----------------
+  async function deleteBook(id) {
+    const b = S.books.find(x => x.book_id === id); if (!b) return;
+    if (S.tx.some(t => t.book_id === id && !t.return_date)) return toast(`'${b.title}' is issued right now – it can't be deleted until it's returned.`);
+    const history = S.tx.filter(t => t.book_id === id).length + S.reservations.filter(r => r.book_id === id).length;
+    if (history) {
+      if (b.active && confirm(`'${b.title}' has ${history} borrowing/queue record(s), so it can't be deleted without losing that history from your reports.\n\nHide it instead? It will disappear from the library page but its records stay.`)) {
+        const { error } = await sb.from("books").update({ active: false }).eq("book_id", id);
+        if (error) return toast("Failed: " + error.message);
+        toast("Book hidden"); loadAll();
+      } else if (!b.active) toast("This book has borrowing history, so it stays hidden instead of being deleted.");
+      return;
+    }
+    if (!confirm(`Delete '${b.title}' (${id}) permanently? This can't be undone.`)) return;
+    const { error } = await sb.from("books").delete().eq("book_id", id);
+    if (error) return toast(error.code === "23503" ? "This book has records linked to it – use Hide instead." : "Failed: " + error.message);
+    toast("Book deleted"); loadAll();
   }
 
   // ---------------- Book covers ----------------
