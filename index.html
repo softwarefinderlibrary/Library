@@ -1032,10 +1032,10 @@
   function openEbook(id) {
     const e = (S.ebooks || []).find(x => x.id === id); if (!e) return;
     const hasEmail = validEmail(S.email), canRead = e.can_read !== undefined ? !!e.can_read : (e.file_type || "pdf") === "pdf";
-    const linked = !!e.source;
+    const linked = !!e.source, ownReader = !!e.stored && e.file_type === "epub";
     openSheet(`${xBtn}<div class="detail">${cover(e)}<div>
       <h2>${esc(e.title)}</h2><div class="by">${esc(e.author || "")}</div>
-      <div class="meta">${e.theme ? `<span>${esc(e.theme)}</span>` : ""}<span>${linked ? "EPUB · read in your browser" : esc((e.file_type || "pdf").toUpperCase()) + " · " + fileSize(e.file_size)}</span><span>${linked ? "Free – " + esc(e.source) : "eBook"}</span></div>
+      <div class="meta">${e.theme ? `<span>${esc(e.theme)}</span>` : ""}<span>${ownReader ? "EPUB · read here or download" : linked ? "EPUB · read in your browser" : esc((e.file_type || "pdf").toUpperCase()) + " · " + fileSize(e.file_size)}</span><span>${linked ? "Free – " + esc(e.source) : "eBook"}</span></div>
       ${e.description ? `<div class="desc clamp" id="desc">${esc(e.description)}</div>${e.description.length > 380 ? '<button class="more" id="moreBtn">Read more</button>' : ""}` : ""}
       ${hasEmail ? `<div class="who"><span>Opening as <b>${esc(S.email)}</b></span><button class="link" id="notMe">Not you?</button></div>`
         : `<div class="email-row" style="margin-bottom:16px"><label class="lbl" for="emailIn">Your work email</label>
@@ -1056,6 +1056,12 @@
       const email = (hasEmail ? S.email : ($("emailIn")?.value || "")).trim().toLowerCase();
       if (!validEmail(email)) { $("ebAlert").textContent = "Please enter your work email."; $("ebAlert").classList.add("on"); $("emailIn")?.focus(); return; }
       $("ebAlert").classList.remove("on");
+      // EPUBs kept in our own storage open in the library's built-in reader
+      if (mode === "read" && ownReader) {
+        if (!hasEmail) { S.email = email; store.set("lib_email", email); loadAll(); }
+        window.open("reader.html?id=" + id, "_blank");
+        return;
+      }
       // Open the reading tab straight away (phones block tabs opened after a delay), then point it at the file
       const win = mode === "read" ? window.open("", "_blank") : null;
       if (win) win.document.write('<p style="font-family:sans-serif;padding:24px;color:#555">Opening your eBook…</p>');

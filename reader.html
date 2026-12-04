@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reader – Library</title>
+<meta name="theme-color" content="#0a2218">
+<meta name="robots" content="noindex">
+<style>
+  :root{--brand:#0a2218;--lime:#b1fa63;--ink:#17221e;--muted:#6b7872;--line:#e4e7e1;--paper:#f7f5f0}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--paper);color:var(--ink);display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
+  body.sepia{background:#f4ecd8}
+  body.dark{background:#16191a;color:#ddd}
+  header{background:var(--brand);color:#fff;display:flex;align-items:center;gap:12px;padding:10px 14px;flex:none}
+  header a{color:var(--lime);text-decoration:none;font-weight:600;font-size:14px;white-space:nowrap;display:flex;align-items:center;gap:4px}
+  .ttl{flex:1;min-width:0}
+  .ttl b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+  .ttl small{opacity:.7;font-size:12.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tools{display:flex;gap:6px;align-items:center;flex:none}
+  .tools button,.tools select{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:8px;padding:6px 10px;font:inherit;font-size:13.5px;cursor:pointer}
+  .tools select{max-width:190px}
+  .tools select option{color:#111}
+  @media (max-width:640px){.tools select{max-width:110px}.hide-sm{display:none}}
+  main{flex:1;position:relative;min-height:0}
+  #viewer{position:absolute;inset:0 56px;}
+  @media (max-width:640px){#viewer{inset:0 8px 64px}}
+  .nav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:64px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:12px;font-size:24px;cursor:pointer;z-index:2;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+  .nav.prev{left:6px}.nav.next{right:6px}
+  body.dark .nav{background:#2a2f30;color:#ddd;border-color:#333}
+  @media (max-width:640px){.nav{top:auto;bottom:10px;transform:none;width:48px;height:44px;opacity:.9}}
+  footer{flex:none;text-align:center;font-size:12.5px;color:var(--muted);padding:6px 10px 10px}
+  .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:30px;z-index:3;background:inherit}
+  .msg div{max-width:420px}
+  .msg h2{font-family:"Fraunces",Georgia,serif;margin:0 0 8px}
+  .msg p{color:var(--muted)}
+  .msg a{color:#2d5a48;font-weight:600}
+  .spin{width:34px;height:34px;border:3px solid #dfe4dd;border-top-color:var(--brand);border-radius:50%;animation:s .8s linear infinite;margin:0 auto 14px}
+  @keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <a href="index.html#ebooks" aria-label="Back to the library">‹ Library</a>
+  <div class="ttl"><b id="title">Opening…</b><small id="author"></small></div>
+  <div class="tools">
+    <select id="toc" aria-label="Chapters"><option value="">Contents</option></select>
+    <button id="smaller" title="Smaller text" aria-label="Smaller text">A−</button>
+    <button id="bigger" title="Bigger text" aria-label="Bigger text">A+</button>
+    <button id="theme" class="hide-sm" title="Change background">◐</button>
+  </div>
+</header>
+<main>
+  <button class="nav prev" id="prev" aria-label="Previous page">‹</button>
+  <div id="viewer"></div>
+  <button class="nav next" id="next" aria-label="Next page">›</button>
+  <div class="msg" id="msg"><div><div class="spin"></div><p>Opening your book…</p></div></div>
+</main>
+<footer id="where">Use the arrows (or your keyboard’s ← →) to turn pages.</footer>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js"></script>
+<script>
+(async () => {
+  const C = window.LIBRARY_CONFIG || {};
+  const $ = (id) => document.getElementById(id);
+  const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const set = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+  const fail = (title, text) => { $("msg").innerHTML = `<div><h2>${title}</h2><p>${text}</p><p><a href="index.html#ebooks">Back to the library</a></p></div>`; $("msg").style.display = "grid"; };
+
+  const id = Number(new URLSearchParams(location.search).get("id"));
+  const email = (get("lib_email") || "").trim().toLowerCase();
+  if (!id) return fail("Book not found", "Please open the book from the library's eBooks tab.");
+  if (!email) return fail("Who's reading?", "Please open the book from the library's eBooks tab and enter your work email there first.");
+
+  // Ask the library for a private link to this book
+  let out;
+  try {
+    const res = await fetch(C.SUPABASE_URL.replace(/\/$/, "") + "/functions/v1/library-action", {
+      method: "POST", headers: { "Content-Type": "application/json", apikey: C.SUPABASE_ANON_KEY },
+      body: JSON.stringify({ email, action: "ebook", ebook_id: id, mode: "file" }),
+    });
+    out = await res.json();
+  } catch { return fail("Couldn't connect", "Check your internet connection and try again."); }
+  if (!out || !out.ok) return fail("Can't open this book", (out && out.message) || "Please try again.");
+
+  // Not an EPUB we keep ourselves (e.g. a PDF, or a book still linked to Project Gutenberg): just open it
+  if (out.kind !== "file" || out.type !== "epub") { location.replace(out.url); return; }
+
+  document.title = out.title + " – Library";
+  $("title").textContent = out.title;
+  $("author").textContent = out.author || "";
+
+  if (typeof ePub === "undefined") return fail("Reader didn't load", "Please refresh the page.");
+  const book = ePub(out.url, { openAs: "epub" });
+  const rendition = book.renderTo("viewer", { width: "100%", height: "100%", flow: "paginated", spread: "auto" });
+
+  // Remember settings and the reading position on this device
+  let size = Number(get("lib_reader_size")) || 100;
+  let theme = get("lib_reader_theme") || "light";
+  const themes = { light: { body: { color: "#17221e", background: "#f7f5f0" } }, sepia: { body: { color: "#3b2f1e", background: "#f4ecd8" } }, dark: { body: { color: "#dddddd", background: "#16191a" } } };
+  Object.entries(themes).forEach(([k, v]) => rendition.themes.register(k, v));
+  const applyLook = () => { rendition.themes.fontSize(size + "%"); rendition.themes.select(theme); document.body.className = theme === "light" ? "" : theme; };
+  applyLook();
+
+  try {
+    await rendition.display(get("lib_pos_" + id) || undefined);
+  } catch (e) {
+    console.error(e); try { await rendition.display(); } catch { return fail("Couldn't open this book", "The file may be damaged. Try Download instead."); }
+  }
+  $("msg").style.display = "none";
+
+  rendition.on("relocated", (loc) => {
+    set("lib_pos_" + id, loc.start.cfi);
+    const ch = book.navigation && book.navigation.get(loc.start.href);
+    $("where").textContent = (ch ? ch.label.trim() + " · " : "") + (loc.atEnd ? "End of book" : "Use ‹ › or your keyboard’s ← → to turn pages");
+  });
+
+  book.loaded.navigation.then((nav) => {
+    const opts = [];
+    const walk = (items, depth) => items.forEach((it) => { opts.push(`<option value="${it.href}">${"  ".repeat(depth)}${it.label.trim().replace(/</g, "&lt;").slice(0, 70)}</option>`); if (it.subitems) walk(it.subitems, depth + 1); });
+    walk(nav.toc || [], 0);
+    $("toc").innerHTML = '<option value="">Contents</option>' + opts.join("");
+  });
+
+  $("toc").addEventListener("change", (e) => { if (e.target.value) rendition.display(e.target.value); e.target.value = ""; });
+  $("prev").addEventListener("click", () => rendition.prev());
+  $("next").addEventListener("click", () => rendition.next());
+  $("smaller").addEventListener("click", () => { size = Math.max(70, size - 10); set("lib_reader_size", size); applyLook(); });
+  $("bigger").addEventListener("click", () => { size = Math.min(200, size + 10); set("lib_reader_size", size); applyLook(); });
+  $("theme").addEventListener("click", () => { theme = theme === "light" ? "sepia" : theme === "sepia" ? "dark" : "light"; set("lib_reader_theme", theme); applyLook(); });
+  const keys = (e) => { if (e.key === "ArrowLeft") rendition.prev(); if (e.key === "ArrowRight") rendition.next(); };
+  document.addEventListener("keydown", keys);
+  rendition.on("keydown", keys);
+  // Swipe to turn pages on phones
+  let sx = null;
+  rendition.on("touchstart", (e) => { sx = e.changedTouches[0].screenX; });
+  rendition.on("touchend", (e) => { if (sx === null) return; const dx = e.changedTouches[0].screenX - sx; if (Math.abs(dx) > 50) (dx < 0 ? rendition.next() : rendition.prev()); sx = null; });
+})();
+</script>
+</body>
+</html>
