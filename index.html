@@ -37,6 +37,29 @@
   .search input:focus{box-shadow:0 0 0 3px rgba(177,250,99,.55)}
   .mybtn{position:relative;flex:none;display:flex;align-items:center;gap:8px;background:var(--brand);border:0;color:#fff;border-radius:999px;padding:11px 18px;font-weight:600;box-shadow:0 2px 10px rgba(10,34,24,.18)}
   .mybtn:hover{background:#163528}
+  .hbtns{display:flex;gap:10px;flex:none}
+  .mybtn.light{background:#fff;color:var(--brand);border:1.5px solid var(--line);box-shadow:none}
+  .mybtn.light:hover{background:#fff;border-color:var(--brand)}
+  .mybtn.light .badge{background:var(--brand);color:#fff}
+  .addc{position:absolute;right:8px;top:8px;z-index:3;width:34px;height:34px;border-radius:50%;background:#fff;color:var(--brand);display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.2);opacity:.95;transition:transform .12s}
+  .addc:hover{transform:scale(1.08)}
+  .addc.in{background:var(--brand);color:var(--lime)}
+  .grid.cols-8 .addc{width:28px;height:28px;right:6px;top:6px}
+  .cartrow{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;background:#fff}
+  .cartrow .cover{width:46px;flex:none;border-radius:3px 5px 5px 3px}
+  .cartrow .cover .fallback{padding:4px}.cartrow .cover .fallback *{display:none}
+  .cartrow .info{flex:1;min-width:0}
+  .cartrow .info b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cartrow .info small{color:var(--muted)}
+  .cartrow select{display:block;margin-top:6px;width:100%;max-width:300px;padding:7px 10px;border:1.5px solid var(--line);border-radius:9px;background:#fff;font:inherit;font-size:14px}
+  .cartrow .na{display:block;margin-top:6px;color:var(--err);font-size:13px}
+  .cartrow .rm{flex:none;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--muted);display:grid;place-items:center}
+  .cartrow .rm:hover{color:var(--err);border-color:var(--err)}
+  .resrow{display:flex;gap:12px;align-items:flex-start;text-align:left;border-bottom:1px solid #f0f1ed;padding:11px 0}
+  .resrow:last-child{border-bottom:0}
+  .resrow .ic{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:700}
+  .resrow .ic.ok{background:var(--ok-bg);color:var(--ok)} .resrow .ic.warn{background:var(--warn-bg);color:var(--warn)}
+  .resrow b{display:block;font-weight:600}.resrow small{color:var(--muted)}
   .ldlogo{flex:none;display:flex;align-items:center;margin-left:auto}
   .ldlogo img{height:38px;width:auto;display:block}
   .ldlogo i{font-style:normal}.ldlogo .short{display:none}
@@ -51,6 +74,7 @@
     .brand .divider{height:20px}
     .mybtn{padding:11px 13px}
     .mybtn span.lbl{display:none}
+    .hbtns{gap:8px}
     .hello h1{font-size:24px}
     .ldlogo img{height:28px}
     .ldlogo span{font-size:12px;padding:5px 10px}
@@ -307,10 +331,16 @@
 <main id="store">
   <div class="hello">
     <div><h1 id="hi">Find your next read</h1><p id="hiSub">Browse the library, then check out to issue or return a book.</p></div>
-    <button class="mybtn" id="myBtn">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12l2 6H4l2-6Z"/><path d="M4 8h16v11a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8Z"/><path d="M9 12a3 3 0 0 0 6 0"/></svg>
-      <span class="lbl">My books</span><span class="badge" id="myCount"></span>
-    </button>
+    <div class="hbtns">
+      <button class="mybtn light" id="myBtn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2Z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7Z"/></svg>
+        <span class="lbl">My books</span><span class="badge" id="myCount"></span>
+      </button>
+      <button class="mybtn" id="cartBtn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.6 12.2a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.5L21.5 8H6"/></svg>
+        <span class="lbl">Cart</span><span class="badge" id="cartCount"></span>
+      </button>
+    </div>
   </div>
   <div class="notice" id="notice"></div>
   <div class="chipwrap" id="chipwrap">
@@ -445,6 +475,7 @@
   function renderHeader() {
     const n = S.my ? S.my.loans.length + S.my.queue.length : 0;
     $("myCount").textContent = n; $("myCount").classList.toggle("on", n > 0);
+    renderCartBadge();
     const first = S.my && S.my.name ? S.my.name.split(" ")[0] : "";
     const h = new Date().getHours();
     $("hi").textContent = first ? `${h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"}, ${first}` : "Find your next read";
@@ -512,7 +543,11 @@
 
     const key = (b) => esc(b.group || b.book_id);
     const copiesTag = (b) => b.copies ? `<span class="copies">${b.copies.length} copies</span>` : "";
-    const cardHtml = (b) => `<button class="card" data-key="${key(b)}" aria-label="${esc(b.title)}">${cover(b, tagFor(b) + copiesTag(b))}<div class="t">${esc(b.title)}</div><div class="a">${esc(String(b.author || "").trim())}</div></button>`;
+    const addBtn = (b) => { const c = cartCopy(b); if (!c) return ""; const inC = inCart(c.book_id);
+      return `<span class="addc ${inC ? "in" : ""}" role="button" tabindex="0" data-add="${key(b)}" title="${inC ? "In your cart" : "Add to cart"}" aria-label="${inC ? "In your cart" : "Add to cart"}">${inC
+        ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+        : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'}</span>`; };
+    const cardHtml = (b) => `<button class="card" data-key="${key(b)}" aria-label="${esc(b.title)}">${cover(b, tagFor(b) + copiesTag(b) + addBtn(b))}<div class="t">${esc(b.title)}</div><div class="a">${esc(String(b.author || "").trim())}</div></button>`;
     const rowHtml = (b) => `<button class="lrow" data-key="${key(b)}">${cover(b)}
       <div class="info"><b>${esc(b.title)}</b><small>${esc(String(b.author || "").trim())}${b.theme ? " · " + esc(b.theme) : ""}</small>
         <small>${b.copies ? b.copies.map(c => esc(c.book_id)).join(" · ") : "Book ID: " + esc(b.book_id)}</small></div>
@@ -527,6 +562,10 @@
     } else {
       $("shelves").innerHTML = block(list);
     }
+    $("shelves").querySelectorAll("[data-add]").forEach(x => x.addEventListener("click", (e) => {
+      e.stopPropagation(); const g = S.shown.get(x.dataset.add); const c = g && cartCopy(g); if (!c) return;
+      if (inCart(c.book_id)) openCart(); else addToCart(c.book_id);
+    }));
     $("shelves").querySelectorAll("[data-key]").forEach(c => c.addEventListener("click", () => openItem(c.dataset.key)));
   }
 
@@ -586,12 +625,15 @@
       <div class="meta"><span>${esc(b.theme || "General")}</span><span>Book ID: ${esc(b.book_id)}</span>${copyNo(b.title) ? `<span>Copy ${copyNo(b.title)}</span>` : ""}</div>
       <div class="status ${cls}">${txt}</div>
       ${desc ? `<div class="desc clamp" id="desc">${esc(desc)}</div>${desc.length > 380 ? '<button class="more" id="moreBtn">Read more</button>' : ""}` : ""}
-      <button class="primary" id="toCheckout">Checkout</button>
+      ${cartAction(b) ? (inCart(b.book_id) ? '<button class="primary" id="viewCart">✓ In your cart – view cart</button>' : '<button class="primary" id="addCart">Add to cart</button>') : ""}
+      <button class="${cartAction(b) ? "ghost" : "primary"}" id="toCheckout" ${cartAction(b) ? 'style="margin-top:10px"' : ""}>Checkout this book now</button>
       ${S.books.filter(x => groupKey(x) === groupKey(b)).length > 1 ? '<button class="ghost" style="margin-top:10px" id="otherCopies">See all copies</button>' : ""}
     </div></div>`);
     wireClose();
     if ($("moreBtn")) $("moreBtn").addEventListener("click", () => { $("desc").classList.remove("clamp"); $("moreBtn").remove(); });
     $("toCheckout").addEventListener("click", () => openCheckout(id));
+    if ($("addCart")) $("addCart").addEventListener("click", () => { addToCart(id); openBook(id); });
+    if ($("viewCart")) $("viewCart").addEventListener("click", openCart);
     if ($("otherCopies")) $("otherCopies").addEventListener("click", () => openCopies(groupBooks(S.books.filter(x => groupKey(x) === groupKey(b)))[0]));
   }
 
@@ -701,6 +743,107 @@
     } finally {
       if ($("confirm")) { $("confirm").classList.remove("busy"); $("confirm").disabled = false; }
     }
+  }
+
+  // ---------------- Cart ----------------
+  // Saved on this phone. Each item: { book_id, action } – action is issue / return / reserve.
+  S.cart = (() => { try { return JSON.parse(store.get("lib_cart") || "[]").filter(x => x && x.book_id); } catch { return []; } })();
+  const saveCart = () => { store.set("lib_cart", JSON.stringify(S.cart)); renderCartBadge(); };
+  const inCart = (id) => S.cart.some(x => x.book_id === id);
+  function renderCartBadge() { const n = S.cart.length; $("cartCount").textContent = n; $("cartCount").classList.toggle("on", n > 0); }
+  // What makes sense for this book right now (null = nothing to do)
+  function cartAction(b) {
+    if (!b) return null;
+    if (b.mine) return "return";
+    if (b.available || b.held_for_me) return "issue";
+    if (b.my_position) return null;                 // already in its queue
+    return "reserve";
+  }
+  const actionsFor = (b) => !b ? [] : [
+    ...(b.available || b.held_for_me ? [["issue", "Issue this book"]] : []),
+    ...(b.mine ? [["return", "Return this book"]] : []),
+    ...(!b.available && !b.held_for_me && !b.mine && !b.my_position ? [["reserve", "Join the queue"]] : []),
+  ];
+  // For a book with several copies, pick the best copy to put in the cart
+  function cartCopy(g) {
+    if (!g.copies) return cartAction(g) ? g : null;
+    const order = [c => c.mine, c => c.held_for_me, c => c.available, c => !c.my_position];
+    for (const f of order) { const c = g.copies.find(x => f(x) && cartAction(x) && !inCart(x.book_id)); if (c) return c; }
+    return g.copies.find(x => inCart(x.book_id)) || null;
+  }
+  function addToCart(id) {
+    const b = byId(id), a = cartAction(b);
+    if (!a) return toast("You're already in the queue for this book.");
+    if (inCart(id)) return toast("Already in your cart");
+    if (S.cart.length >= 10) return toast("Your cart can hold up to 10 books.");
+    S.cart.push({ book_id: id, action: a }); saveCart(); renderStore();
+    toast(`Added to cart – ${a === "issue" ? "to issue" : a === "return" ? "to return" : "to join the queue"}`);
+  }
+
+  function openCart() {
+    const hasEmail = validEmail(S.email);
+    // Re-check each item against the latest availability
+    S.cart.forEach(it => { const opts = actionsFor(byId(it.book_id)).map(o => o[0]); if (!opts.includes(it.action) && opts.length) it.action = opts[0]; });
+    saveCart();
+    const rows = S.cart.map(it => {
+      const b = byId(it.book_id) || { book_id: it.book_id, title: it.book_id, author: "" }, opts = actionsFor(byId(it.book_id));
+      return `<div class="cartrow">${cover(b)}<div class="info"><b>${esc(b.title)}</b><small>${esc(String(b.author || "").trim())} · ${esc(b.book_id)}</small>
+        ${opts.length ? `<select data-act="${esc(b.book_id)}" aria-label="What to do with ${esc(b.title)}">${opts.map(([v, l]) => `<option value="${v}" ${v === it.action ? "selected" : ""}>${l}${v === "reserve" && b.is_out ? " (back " + esc(shortDate(b.due_date)) + ")" : ""}</option>`).join("")}</select>`
+          : `<span class="na">Nothing to do – you're already in its queue</span>`}</div>
+        <button class="rm" data-rm="${esc(b.book_id)}" aria-label="Remove ${esc(b.title)} from cart"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
+    }).join("");
+    const ready = S.cart.filter(it => actionsFor(byId(it.book_id)).length);
+    openSheet(`${xBtn}<div class="checkout"><h3>Your cart${S.cart.length ? ` (${S.cart.length})` : ""}</h3>
+      ${S.cart.length ? rows + `
+        ${hasEmail ? `<div class="who" style="margin-top:14px"><span>Checking out as <b>${esc(S.email)}</b></span><button class="link" id="notMe">Not you?</button></div>`
+          : `<div class="email-row" style="margin:14px 0 18px"><label class="lbl" for="emailIn">Your work email</label>
+             <input type="email" id="emailIn" inputmode="email" autocomplete="email" placeholder="${esc(C.EMAIL_HINT || "name@company.com")}">
+             <div class="hint">Asked only once – this phone will remember it.</div></div>`}
+        <div class="alert" id="coAlert"></div>
+        <button class="primary" id="confirm"><span class="spin"></span><span>Check out ${ready.length} book${ready.length === 1 ? "" : "s"}</span></button>
+        <p style="text-align:center;color:var(--muted);font-size:13px;margin:10px 0 0">You'll get one email with everything.</p>
+        <button class="ghost" style="margin-top:12px" id="keepB">Keep browsing</button>`
+      : `<div class="empty" style="padding:30px 10px">Your cart is empty.<br>Tap <b>＋</b> on any book cover, or <b>Add to cart</b> on a book's page.</div><button class="primary" id="keepB">Browse books</button>`}
+    </div>`);
+    wireClose();
+    $("keepB").addEventListener("click", closeSheet);
+    $("sheet").querySelectorAll("[data-act]").forEach(sel => sel.addEventListener("change", () => { const it = S.cart.find(x => x.book_id === sel.dataset.act); if (it) { it.action = sel.value; saveCart(); } }));
+    $("sheet").querySelectorAll("[data-rm]").forEach(x => x.addEventListener("click", () => { S.cart = S.cart.filter(y => y.book_id !== x.dataset.rm); saveCart(); renderStore(); openCart(); }));
+    if ($("notMe")) $("notMe").addEventListener("click", () => { S.email = ""; store.del("lib_email"); S.my = null; renderHeader(); openCart(); });
+    if (!$("confirm")) return;
+    const sync = () => { $("confirm").disabled = !ready.length || !validEmail(hasEmail ? S.email : ($("emailIn")?.value || "").trim()); };
+    if ($("emailIn")) $("emailIn").addEventListener("input", sync);
+    sync();
+    $("confirm").addEventListener("click", () => checkoutCart((hasEmail ? S.email : $("emailIn").value).trim().toLowerCase(), ready));
+  }
+
+  async function checkoutCart(email, items) {
+    const btn = $("confirm"); btn.disabled = true; btn.classList.add("busy"); $("coAlert").classList.remove("on");
+    try {
+      const res = await fetch(C.SUPABASE_URL.replace(/\/$/, "") + "/functions/v1/library-action", {
+        method: "POST", headers: { "Content-Type": "application/json", apikey: C.SUPABASE_ANON_KEY },
+        body: JSON.stringify({ email, action: "batch", items: items.map(x => ({ book_id: x.book_id, action: x.action })) }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (out.outcome === "unknown_user") { S.email = ""; store.del("lib_email"); openCart(); $("coAlert").textContent = out.message; $("coAlert").classList.add("on"); return; }
+      if (!out.results) { $("coAlert").textContent = out.message || "Something went wrong. Please try again."; $("coAlert").classList.add("on"); return; }
+      S.email = email; store.set("lib_email", email);
+      const done = new Set(items.map(x => x.book_id)); S.cart = S.cart.filter(x => !done.has(x.book_id)); saveCart();
+      const okN = out.results.filter(r => r.ok).length;
+      openSheet(`${xBtn}<div class="done ${okN === out.results.length ? "ok" : "warn"}"><div class="icon">${okN === out.results.length ? icons.ok : icons.warn}</div>
+        <h3>${okN === out.results.length ? "Checkout complete" : `${okN} of ${out.results.length} done`}</h3>
+        <div style="max-width:480px;margin:12px auto 0">${out.results.map(r => { const b = byId(r.book_id) || { title: r.book_id };
+          return `<div class="resrow"><span class="ic ${r.ok ? "ok" : "warn"}">${r.ok ? "✓" : "!"}</span><span><b>${esc(b.title)}</b><small>${esc(r.message || "")}</small></span></div>`; }).join("")}</div>
+        ${out.email === "sent" ? `<p style="font-size:13.5px;margin-top:12px">A summary email has been sent to ${esc(email)}.</p>` : ""}
+        <div class="btns"><button class="primary" id="toMine">Go to My books</button><button class="ghost" id="keep">Keep browsing</button></div></div>`);
+      wireClose();
+      $("toMine").addEventListener("click", () => { closeSheet(); go("#my"); });
+      $("keep").addEventListener("click", () => { closeSheet(); go(""); });
+      loadAll();
+    } catch (err) {
+      console.error(err);
+      $("coAlert").textContent = "Could not reach the library system. Check your internet connection and try again."; $("coAlert").classList.add("on");
+    } finally { if ($("confirm")) { $("confirm").classList.remove("busy"); $("confirm").disabled = false; } }
   }
 
   // ---------------- My books ----------------
@@ -857,6 +1000,7 @@
   document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => { go(b.dataset.tab); window.scrollTo(0, 0); }));
   window.addEventListener("popstate", route);
   $("myBtn").addEventListener("click", () => go("#my"));
+  $("cartBtn").addEventListener("click", openCart);
   $("backBtn").addEventListener("click", () => go(""));
   $("home").addEventListener("click", () => { S.q = ""; $("q").value = ""; S.theme = "All"; go(""); renderStore(); });
 

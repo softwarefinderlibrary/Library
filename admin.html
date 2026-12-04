@@ -377,7 +377,8 @@
 
     $("view").innerHTML = toolbar([["all", "Everything"], ["loans", "Loans only"], ["open", "Still out"], ["overdue", "Overdue"], ["returned", "Returned"],
         ["queue", "Queue – waiting now"], ["queue_all", "Queue – all requests"]],
-        `<label class="sub">From <input type="date" id="from" value="${esc(S.from)}"></label>
+        `<button class="btn primary" id="issueBtn">+ Issue a book</button>
+         <label class="sub">From <input type="date" id="from" value="${esc(S.from)}"></label>
          <label class="sub">to <input type="date" id="to" value="${esc(S.to)}"></label>`) + table(
       ["Transaction ID", "Book", "User", "Action", "DateTime", "Issue Date", "Loan Days", "Due Date", "Return Date", "Queue", "TransactionStatus", ""],
       rows.map(r => `<tr><td class="nowrap">${esc(r.id)}</td>
@@ -398,6 +399,7 @@
       "Loan Days": r.days, "Due Date": r.due ? xd(r.due).slice(0, 10) : "", "Return Date": xd(r.ret),
       "Queue": r.queue === 0 ? "" : r.queue, "TransactionStatus": r.status })));
     $("csv").textContent = "Download CSV";
+    $("issueBtn").addEventListener("click", () => openIssueModal());
     $("from").addEventListener("change", (e) => { S.from = e.target.value; render(); });
     $("to").addEventListener("change", (e) => { S.to = e.target.value; render(); });
     document.querySelectorAll("[data-return]").forEach(b => b.addEventListener("click", () => adminReturn(+b.dataset.return)));
@@ -484,6 +486,7 @@
           <td>${!b.active ? chip("mute", "Hidden") : b.loan ? (isOverdue(b.loan) ? chip("err", "Overdue") : chip("info", "Issued")) : b.held ? chip("warn", "Held for queue") : chip("ok", "Available")}</td>
           <td>${esc(b.holder)}</td><td class="nowrap">${b.loan ? fmt(b.loan.due_date, false) : ""}</td><td>${b.queue || ""}</td><td>${b.times}</td>
           <td class="nowrap"><button class="btn small" data-cover="${esc(b.book_id)}">Cover</button> <button class="btn small" data-qr="${esc(b.book_id)}">QR</button>
+            ${b.active && !b.loan ? `<button class="btn small" data-issue="${esc(b.book_id)}">Issue</button>` : ""}
             <button class="btn small" data-edit="${esc(b.book_id)}">Edit</button>
             <button class="btn small" data-hide="${esc(b.book_id)}" data-active="${b.active}">${b.active ? "Hide" : "Show"}</button>
             <button class="btn small danger" data-del="${esc(b.book_id)}">Delete</button></td></tr>`));
@@ -527,6 +530,7 @@
       openQrModal(scanUrl() + "?book=" + encodeURIComponent(book.book_id), book.title, book.book_id);
     }));
     document.querySelectorAll("[data-edit]").forEach(x => x.addEventListener("click", () => openEditBook(x.dataset.edit)));
+    document.querySelectorAll("[data-issue]").forEach(x => x.addEventListener("click", () => openIssueModal(x.dataset.issue)));
     document.querySelectorAll("[data-del]").forEach(x => x.addEventListener("click", () => deleteBook(x.dataset.del)));
     document.querySelectorAll("[data-hide]").forEach(b => b.addEventListener("click", async () => {
       const { error } = await sb.from("books").update({ active: b.dataset.active !== "true" }).eq("book_id", b.dataset.hide);
@@ -753,6 +757,72 @@
                cover: img ? img.replace(/^http:/, "https:").replace("&edge=curl", "") : null,
                desc: String(v.description || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 1500) || null };
     } catch (e) { console.warn("Google Books", e); return null; }
+  }
+
+  // ---------------- Issue a book for an employee ----------------
+  function openIssueModal(bookId) {
+    const people = S.members.filter(m => m.active).sort((a, b) => a.name.localeCompare(b.name));
+    const books = S.books.filter(b => b.active).sort((a, b) => a.title.localeCompare(b.title));
+    const personLabel = (m) => `${m.name} — ${m.email}`;
+    const bookLabel = (b) => `${b.title} — ${b.book_id}`;
+    const pre = bookId ? S.books.find(b => b.book_id === bookId) : null;
+    const days = S.settings.default_loan_days || 15;
+    const inp = 'style="width:100%;padding:9px 12px;border:1.5px solid var(--line);border-radius:9px;margin:4px 0 4px"';
+    $("modalBox").classList.add("wide");
+    $("modalBox").innerHTML = `<form id="issueForm" style="text-align:left" autocomplete="off">
+      <h3 style="margin:0 0 4px">Issue a book</h3><div class="sub" style="margin-bottom:14px">Issue a book under an employee's name.</div>
+      <label class="sub">Employee</label>
+      <input name="person" list="peopleList" placeholder="Start typing a name or email…" ${inp}>
+      <datalist id="peopleList">${people.map(m => `<option value="${esc(personLabel(m))}">`).join("")}</datalist>
+      <div class="sub" id="personNote" style="min-height:18px;margin-bottom:8px"></div>
+      <label class="sub">Book</label>
+      <input name="book" list="bookList" placeholder="Start typing a title or Book ID…" value="${pre ? esc(bookLabel(pre)) : ""}" ${inp}>
+      <datalist id="bookList">${books.map(b => `<option value="${esc(bookLabel(b))}">`).join("")}</datalist>
+      <div class="sub" id="bookNote" style="min-height:18px;margin-bottom:8px"></div>
+      <label class="sub">Loan period</label>
+      <div style="display:flex;gap:8px;align-items:center;margin:4px 0 6px"><input type="number" name="days" min="1" max="365" value="${days}" style="width:100px;padding:9px 12px;border:1.5px solid var(--line);border-radius:9px"><span class="sub">days</span><span class="sub" id="dueNote"></span></div>
+      <label class="sub" style="display:flex;gap:8px;align-items:center;margin:10px 0 16px"><input type="checkbox" name="notify" checked> Email the employee a confirmation</label>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="issueCancel">Cancel</button><button class="btn primary" id="issueGo">Issue book</button></div>
+    </form>`;
+    $("modal").classList.add("open");
+    const close = () => { $("modal").classList.remove("open"); $("modalBox").classList.remove("wide"); };
+    $("issueCancel").addEventListener("click", close);
+    const f = $("issueForm"), el = f.elements;
+    const pickPerson = () => { const v = el.person.value.trim().toLowerCase(); return people.find(m => personLabel(m).toLowerCase() === v || m.email === v) || null; };
+    const pickBook = () => { const v = el.book.value.trim().toLowerCase(); return books.find(b => bookLabel(b).toLowerCase() === v || b.book_id.toLowerCase() === v) || null; };
+    const openLoan = (id) => S.tx.find(t => t.book_id === id && !t.return_date);
+    const upd = () => {
+      const m = pickPerson(), b = pickBook(), d = +el.days.value;
+      $("personNote").innerHTML = m ? `${esc(m.department || "")}${(() => { const n = S.tx.filter(t => t.user_email === m.email && !t.return_date).length; return n ? ` · already has ${n} book${n > 1 ? "s" : ""}` : ""; })()}`
+        : el.person.value.trim() ? '<span style="color:var(--err)">Pick someone from the list</span>' : "";
+      if (b) {
+        const l = openLoan(b.book_id), q = S.reservations.filter(r => r.book_id === b.book_id && isActiveRes(r));
+        const held = q.find(r => r.status === "notified");
+        $("bookNote").innerHTML = l ? `<span style="color:var(--err)">Out with ${esc(memberBy().get(l.user_email)?.name || l.user_email)} until ${esc(fmt(l.due_date, false))}</span>`
+          : held ? `<span style="color:var(--warn)">Held for ${esc(memberBy().get(held.user_email)?.name || held.user_email)} (first in the queue)</span>`
+          : `<span style="color:var(--ok)">Available</span>${q.length ? ` · ${q.length} waiting in the queue` : ""}`;
+      } else $("bookNote").innerHTML = el.book.value.trim() ? '<span style="color:var(--err)">Pick a book from the list</span>' : "";
+      $("dueNote").textContent = d >= 1 && d <= 365 ? "→ return by " + new Date(Date.now() + d * 864e5).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "";
+    };
+    ["input", "change"].forEach(ev => f.addEventListener(ev, upd)); upd();
+    setTimeout(() => el.person.focus(), 50);
+    const send = async (override) => {
+      const m = pickPerson(), b = pickBook(), d = Math.round(+el.days.value);
+      if (!m) return toast("Pick an employee from the list");
+      if (!b) return toast("Pick a book from the list");
+      if (!(d >= 1 && d <= 365)) return toast("Loan period must be 1–365 days");
+      $("issueGo").disabled = true;
+      const out = await adminCall({ action: "admin_issue", email: m.email, book_id: b.book_id, days: d, notify: el.notify.checked, override });
+      if ($("issueGo")) $("issueGo").disabled = false;
+      if (out.outcome === "reserved" && !override) {
+        const held = S.reservations.find(r => r.book_id === b.book_id && r.status === "notified");
+        if (confirm(`'${b.title}' is being held for ${memberBy().get(held?.user_email)?.name || "the first person in the queue"}.\n\nIssue it to ${m.name} anyway? The person in the queue keeps their first place.`)) return send(true);
+        return;
+      }
+      if (!out.ok) return toast(out.message || "Could not issue the book");
+      close(); toast(`Issued to ${m.name}${el.notify.checked ? " – confirmation email sent" : ""}`); loadAll();
+    };
+    f.addEventListener("submit", (e) => { e.preventDefault(); send(false); });
   }
 
   // ---------------- Edit a book ----------------
