@@ -17,7 +17,8 @@
   button,input,select{font:inherit;color:inherit}
   .btn{padding:8px 14px;border-radius:9px;border:1.5px solid var(--line);background:#fff;cursor:pointer;font-weight:550;white-space:nowrap}
   a.btn{text-decoration:none;color:var(--ink);display:inline-block}
-  #editForm textarea{font:inherit;resize:vertical}
+  #editForm textarea,#ebEdit textarea{font:inherit;resize:vertical}
+  #ebForm input[type=file]{padding:6px;border:1.5px dashed #c9d0c7;border-radius:9px;background:#fafbf8}
   .btn.danger{color:var(--err)}
   .btn.danger:hover{border-color:var(--err);background:var(--err-bg)}
   .btn:hover{border-color:#c9d0c7}
@@ -141,6 +142,7 @@
       <button class="tab" role="tab" data-tab="books">Books<span class="c" id="c-books"></span></button>
       <button class="tab" role="tab" data-tab="people">Employees<span class="c" id="c-people"></span></button>
       <button class="tab" role="tab" data-tab="emails">Emails<span class="c" id="c-emails"></span></button>
+      <button class="tab" role="tab" data-tab="ebooks">eBooks<span class="c" id="c-ebooks"></span></button>
       <button class="tab" role="tab" data-tab="suggestions">Suggestions<span class="c" id="c-sugg"></span></button>
       <button class="tab" role="tab" data-tab="upload">Upload Excel</button>
       <button class="tab" role="tab" data-tab="settings">Settings</button>
@@ -219,13 +221,14 @@
   async function loadAll() {
     $("view").innerHTML = '<div class="panel"><div class="empty">Loading…</div></div>';
     try {
-      const [books, members, tx, activity, emails, reservations, settings, suggestions, votes] = await Promise.all([
+      const [books, members, tx, activity, emails, reservations, settings, suggestions, votes, ebooks] = await Promise.all([
         fetchAll("books", "title", true), fetchAll("members", "name", true), fetchAll("transactions", "issue_date"),
         fetchAll("activity_log", "created_at"), fetchAll("email_log", "created_at"),
         fetchAll("reservations", "created_at", true), fetchAll("settings", "key", true),
         fetchAll("book_suggestions", "created_at").catch(() => []), fetchAll("suggestion_votes", "created_at").catch(() => []),
+        fetchAll("ebooks", "created_at").catch(() => []),
       ]);
-      Object.assign(S, { books, members, tx, activity, emails, reservations, suggestions, votes,
+      Object.assign(S, { books, members, tx, activity, emails, reservations, suggestions, votes, ebooks,
         settings: Object.fromEntries(settings.map(r => [r.key, r.value])) });
       renderStats(); render();
     } catch (e) {
@@ -261,6 +264,7 @@
     ];
     $("stats").innerHTML = tiles.map(([k, v, a]) => `<div class="stat ${a ? "alert" : ""}"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
     $("c-activity").textContent = S.activity.length; $("c-report").textContent = S.tx.length + S.reservations.length;
+    $("c-ebooks").textContent = (S.ebooks || []).length || "";
     $("c-sugg").textContent = (S.suggestions || []).filter(x => x.status === "new").length || ""; $("c-books").textContent = S.books.length;
     $("c-people").textContent = S.members.filter(m => m.active).length; $("c-emails").textContent = S.emails.length;
   }
@@ -301,7 +305,7 @@
 
   function render(keepFocus) {
     const pos = keepFocus && $("q") ? $("q").selectionStart : null;
-    ({ report: viewReport, activity: viewActivity, books: viewBooks, people: viewPeople, emails: viewEmails, upload: viewUpload, settings: viewSettings, suggestions: viewSuggestions, qr: viewQr })[S.tab]();
+    ({ report: viewReport, activity: viewActivity, books: viewBooks, people: viewPeople, emails: viewEmails, upload: viewUpload, settings: viewSettings, suggestions: viewSuggestions, ebooks: viewEbooks, qr: viewQr })[S.tab]();
     if (pos !== null && $("q")) { $("q").focus(); $("q").setSelectionRange(pos, pos); }
   }
 
@@ -1007,6 +1011,141 @@
       const x = S.suggestions.find(y => y.id === +sel.dataset.sg); if (x) x.status = sel.value;
       toast("Status updated"); renderStats();
     }));
+  }
+
+  // ---------------- eBooks ----------------
+  const fmtSize = (n) => !n ? "" : n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+  const slug = (t) => String(t).toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "ebook";
+  function viewEbooks() {
+    const themes = [...new Set([...S.books.map(b => b.theme), ...(S.ebooks || []).map(e => e.theme)].filter(Boolean))].sort();
+    let rows = (S.ebooks || []).slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+    if (S.filter === "shown") rows = rows.filter(e => e.active);
+    if (S.filter === "hidden") rows = rows.filter(e => !e.active);
+    if (S.filter === "uploaded") rows = rows.filter(e => !e.source);
+    if (S.filter === "free") rows = rows.filter(e => e.source);
+    rows = rows.filter(match);
+    const inp = 'style="width:100%"';
+    $("view").innerHTML = `<div class="panel" style="padding:18px;margin-bottom:14px">
+        <h3 style="margin:0 0 4px">Add an eBook</h3>
+        <div class="sub" style="margin-bottom:12px">PDF or EPUB, up to 50 MB. Files are private: staff open them through a link that only works for 10 minutes.
+          Only upload books the company has the right to share (bought for staff use, free/open licence, or your own material).</div>
+        <form id="ebForm" autocomplete="off"><div class="grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:10px">
+          <input type="file" name="file" accept=".pdf,.epub,application/pdf,application/epub+zip" required ${inp}>
+          <input type="text" name="title" placeholder="Title (filled from the file name)" required ${inp}>
+          <input type="text" name="author" placeholder="Author (leave empty to find it on Google)" ${inp}>
+          <input type="text" name="theme" placeholder="Theme" list="ebThemes" ${inp}>
+          <datalist id="ebThemes">${themes.map(t => `<option value="${esc(t)}">`).join("")}</datalist>
+        </div>
+        <div class="sub" id="ebNote" style="min-height:19px;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+        <button class="btn primary" id="ebSave">Upload eBook</button></form></div>` +
+      toolbar([["all", "All eBooks"], ["shown", "On the library page"], ["hidden", "Hidden"], ["uploaded", "Uploaded files"], ["free", "Free (Project Gutenberg)"]]) +
+      table(["Cover", "eBook", "Theme", "File", "Opened", "Added", ""],
+        rows.map(e => `<tr><td><span class="thumb">${e.cover_url ? `<img src="${esc(e.cover_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : "<span>PDF</span>"}</span></td>
+          <td><b style="font-weight:600">${esc(e.title)}</b><div class="sub">${esc(e.author || "")}</div>${e.active ? "" : chip("mute", "Hidden")}</td>
+          <td class="sub">${esc(e.theme || "")}</td>
+          <td class="sub nowrap">${e.source ? `Link · <a href="${esc(e.source_url || e.read_url || "#")}" target="_blank" rel="noopener">${esc(e.source)} ↗</a>` : esc((e.file_type || "").toUpperCase()) + " · " + fmtSize(e.file_size)}</td>
+          <td>${e.downloads || 0}</td><td class="nowrap">${fmt(e.created_at, false)}</td>
+          <td class="nowrap"><button class="btn small" data-ebedit="${e.id}">Edit</button>
+            <button class="btn small" data-ebhide="${e.id}">${e.active ? "Hide" : "Show"}</button>
+            <button class="btn small danger" data-ebdel="${e.id}">Delete</button></td></tr>`),
+        "No eBooks yet. Upload your first one above.");
+    wireToolbar(() => rows.map(e => ({ Title: e.title, Author: e.author || "", Theme: e.theme || "", Source: e.source || "Uploaded file", Type: e.file_type, Size: fmtSize(e.file_size),
+      Opened: e.downloads || 0, Added: fmt(e.created_at, false), Status: e.active ? "Shown" : "Hidden" })));
+
+    const f = $("ebForm"), el = f.elements;
+    el.file.addEventListener("change", () => {
+      const file = el.file.files[0]; if (!file) return;
+      if (!el.title.value.trim()) el.title.value = file.name.replace(/\.(pdf|epub)$/i, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
+      $("ebNote").textContent = `${file.name} · ${fmtSize(file.size)}` + (file.size > 52428800 ? " – too big (max 50 MB)" : "");
+    });
+    el.title.addEventListener("blur", async () => {
+      const t = el.title.value.trim(); if (t.length < 2 || el.author.value.trim()) return;
+      const g = await googleLookup(t);
+      if (g && g.author && !el.author.value.trim()) { el.author.value = g.author; f._found = g; $("ebNote").innerHTML = `Author found on Google Books: <b>${esc(g.author)}</b> – please check it's right.`; }
+    });
+    f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const file = el.file.files[0], title = el.title.value.trim();
+      if (!file || !title) return toast("Choose a file and enter the title");
+      const ext = (file.name.match(/\.(pdf|epub)$/i) || [])[1]?.toLowerCase();
+      if (!ext) return toast("Only PDF or EPUB files can be uploaded");
+      if (file.size > 52428800) return toast("This file is bigger than 50 MB");
+      $("ebSave").disabled = true; $("ebNote").textContent = `Uploading ${file.name}… keep this page open.`;
+      const path = `${Date.now()}-${slug(title)}.${ext}`;
+      const { error: upErr } = await sb.storage.from("ebooks").upload(path, file, { contentType: ext === "pdf" ? "application/pdf" : "application/epub+zip", upsert: false });
+      if (upErr) { $("ebSave").disabled = false; $("ebNote").textContent = ""; return toast("Upload failed: " + upErr.message); }
+      let author = el.author.value.trim(), g = f._found && f._found.author === author ? f._found : null;
+      if (!g) { $("ebNote").textContent = "Looking up the cover on Google Books…"; g = await googleLookup(title, author || undefined); }
+      if (!author && g && g.author) author = g.author;
+      const row = { title, author: author || null, theme: el.theme.value.trim() || null, file_path: path, file_name: file.name,
+                    file_size: file.size, file_type: ext, cover_url: g?.cover || null, description: g?.desc || null };
+      const { error } = await sb.from("ebooks").insert(row);
+      $("ebSave").disabled = false;
+      if (error) { await sb.storage.from("ebooks").remove([path]); $("ebNote").textContent = ""; return toast("Failed: " + error.message); }
+      toast(`eBook added${g && g.cover ? " with a cover from Google Books" : ""}`); loadAll();
+    });
+    document.querySelectorAll("[data-ebedit]").forEach(x => x.addEventListener("click", () => openEditEbook(+x.dataset.ebedit)));
+    document.querySelectorAll("[data-ebhide]").forEach(x => x.addEventListener("click", async () => {
+      const e = S.ebooks.find(y => y.id === +x.dataset.ebhide);
+      const { error } = await sb.from("ebooks").update({ active: !e.active }).eq("id", e.id);
+      if (error) return toast("Failed: " + error.message); loadAll();
+    }));
+    document.querySelectorAll("[data-ebdel]").forEach(x => x.addEventListener("click", async () => {
+      const e = S.ebooks.find(y => y.id === +x.dataset.ebdel);
+      if (!confirm(`Delete the eBook '${e.title}'${e.file_path ? " and its file" : ""} permanently? This can't be undone.`)) return;
+      if (e.file_path) {
+        const { error: rmErr } = await sb.storage.from("ebooks").remove([e.file_path]);
+        if (rmErr) return toast("Could not delete the file: " + rmErr.message);
+      }
+      const { error } = await sb.from("ebooks").delete().eq("id", e.id);
+      if (error) return toast("Failed: " + error.message);
+      toast("eBook deleted"); loadAll();
+    }));
+  }
+
+  function openEditEbook(id) {
+    const e = S.ebooks.find(x => x.id === id); if (!e) return;
+    const themes = [...new Set([...S.books.map(b => b.theme), ...S.ebooks.map(x => x.theme)].filter(Boolean))].sort();
+    const inp = 'style="width:100%;padding:9px 12px;border:1.5px solid var(--line);border-radius:9px;margin:4px 0 12px"';
+    $("modalBox").classList.add("wide");
+    $("modalBox").innerHTML = `<form id="ebEdit" style="text-align:left">
+      <h3 style="margin:0 0 14px">Edit eBook</h3>
+      <label class="sub">Title</label><input name="title" value="${esc(e.title)}" required ${inp}>
+      <label class="sub">Author</label><input name="author" value="${esc(e.author || "")}" ${inp}>
+      <label class="sub">Theme</label><input name="theme" value="${esc(e.theme || "")}" list="ebEditThemes" ${inp}>
+      <datalist id="ebEditThemes">${themes.map(t => `<option value="${esc(t)}">`).join("")}</datalist>
+      <label class="sub">Cover image link</label>
+      <div style="display:flex;gap:8px;align-items:center"><input name="cover_url" value="${esc(e.cover_url || "")}" placeholder="https://…" ${inp.replace("margin:4px 0 12px", "margin:4px 0")}>
+        <button type="button" class="btn small" id="ebFind" style="white-space:nowrap">Find on Google</button></div>
+      <div class="sub" id="ebEditNote" style="margin:4px 0 12px"></div>
+      <label class="sub">Description</label><textarea name="description" rows="4" ${inp}>${esc(e.description || "")}</textarea>
+      <div class="sub" style="margin:-4px 0 14px">${e.source ? `Linked from ${esc(e.source)} – no file stored.` : `File: ${esc(e.file_name || e.file_path)} · ${fmtSize(e.file_size)}. To replace the file, delete this eBook and upload it again.`}</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="ebCancel">Cancel</button><button class="btn primary" id="ebSaveEdit">Save changes</button></div>
+    </form>`;
+    $("modal").classList.add("open");
+    const close = () => { $("modal").classList.remove("open"); $("modalBox").classList.remove("wide"); };
+    $("ebCancel").addEventListener("click", close);
+    const f = $("ebEdit"), el = f.elements;
+    $("ebFind").addEventListener("click", async () => {
+      $("ebEditNote").textContent = "Searching Google Books…";
+      const g = await googleLookup(el.title.value.trim(), el.author.value.trim() || undefined);
+      if (!g) return $("ebEditNote").textContent = "Nothing found on Google Books.";
+      if (g.cover) el.cover_url.value = g.cover;
+      if (!el.author.value.trim() && g.author) el.author.value = g.author;
+      if (!el.description.value.trim() && g.desc) el.description.value = g.desc;
+      $("ebEditNote").innerHTML = g.cover ? `Found a cover${g.title ? ` for “${esc(g.title)}”` : ""} – check it's right, then Save.` : "Found the book but no cover.";
+    });
+    f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const cover = el.cover_url.value.trim();
+      if (cover && !/^https:\/\//i.test(cover)) return toast("The cover link must start with https://");
+      const upd = { title: el.title.value.trim(), author: el.author.value.trim() || null, theme: el.theme.value.trim() || null,
+                    cover_url: cover || null, description: el.description.value.trim() || null };
+      if (!upd.title) return toast("Title is required");
+      const { error } = await sb.from("ebooks").update(upd).eq("id", id);
+      if (error) return toast("Failed: " + error.message);
+      close(); toast("eBook updated"); loadAll();
+    });
   }
 
   // Settings

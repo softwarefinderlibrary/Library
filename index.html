@@ -262,6 +262,10 @@
   .hist span{color:var(--muted);white-space:nowrap}
   .ask{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;max-width:460px}
 
+  .tag.file{background:#fff;color:var(--brand);border:1px solid var(--line)}
+  .ebbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .ebbtns.one{grid-template-columns:1fr}
+  @media (max-width:640px){.tabs button svg{display:none}.tabs button{font-size:13.5px;padding:10px 6px}}
   /* tabs */
   .tabs{max-width:1240px;margin:0 auto;padding:14px 18px 0;display:flex;gap:6px;border-bottom:1px solid var(--line)}
   .tabs button{border:0;background:none;padding:10px 14px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:8px;border-bottom:2.5px solid transparent;margin-bottom:-1px;white-space:nowrap}
@@ -325,6 +329,7 @@
 
 <nav class="tabs" id="tabs">
   <button data-tab="" aria-selected="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2.5Z"/></svg>Browse books</button>
+  <button data-tab="#ebooks" aria-selected="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 18h6"/></svg>eBooks</button>
   <button data-tab="#suggest" aria-selected="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z"/></svg>Book suggestions</button>
 </nav>
 
@@ -360,6 +365,16 @@
       </div>
     </div></div>
   <div id="shelves"></div>
+</main>
+
+<main id="ebooks" hidden>
+  <div class="sg-head">
+    <h2 class="mb-h">eBooks</h2>
+    <p class="mb-sub">Read online or download – no need to return anything. Search with the box at the top. Books marked FREE are public-domain classics from Project Gutenberg.</p>
+  </div>
+  <div class="chipwrap"><div class="chips" id="ebChips"></div></div>
+  <div class="bar"><span id="ebCount"></span></div>
+  <div id="ebShelves"><div class="empty">Loading…</div></div>
 </main>
 
 <main id="suggest" hidden>
@@ -594,7 +609,11 @@
   document.querySelectorAll("[data-view]").forEach(x => x.addEventListener("click", () => { S.view = x.dataset.view; store.set("lib_view", S.view); renderStore(); }));
   document.querySelectorAll("[data-cols]").forEach(x => x.addEventListener("click", () => { S.cols = +x.dataset.cols; store.set("lib_cols", String(S.cols)); renderStore(); }));
 
-  $("q").addEventListener("input", () => { S.q = $("q").value; if (location.hash) go(""); renderStore(); });
+  $("q").addEventListener("input", () => {
+    S.q = $("q").value;
+    if (location.hash === "#ebooks") return renderEbooks(true);
+    if (location.hash) go(""); renderStore();
+  });
   $("availOnly").addEventListener("change", () => { S.availOnly = $("availOnly").checked; renderStore(); });
 
   // ---------------- book sheet ----------------
@@ -860,7 +879,7 @@
   }
 
   function renderMine() {
-    $("store").hidden = true; $("suggest").hidden = true; $("mine").hidden = false; window.scrollTo(0, 0);
+    ["store", "suggest", "ebooks"].forEach(id => $(id).hidden = true); $("mine").hidden = false; window.scrollTo(0, 0);
     if (!validEmail(S.email)) {
       $("mbSub").textContent = "Enter your work email to see the books you have and your place in any queue.";
       $("mbBody").innerHTML = `<div class="ask email-row"><label class="lbl" for="askEmail">Your work email</label>
@@ -987,15 +1006,95 @@
     } finally { btn.disabled = false; btn.classList.remove("busy"); }
   });
 
+  // ---------------- eBooks ----------------
+  S.ebooks = null; S.ebTheme = "All";
+  const fileSize = (n) => !n ? "" : n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+  async function renderEbooks(keepScroll) {
+    if (!keepScroll) window.scrollTo(0, 0);
+    if (!S.ebooks) {
+      const { data, error } = await sb.rpc("public_ebooks");
+      if (error) { $("ebShelves").innerHTML = '<div class="empty">Could not load eBooks. Please refresh the page.</div>'; console.error(error); return; }
+      S.ebooks = data || [];
+    }
+    const themes = ["All", ...new Set(S.ebooks.map(e => e.theme).filter(Boolean))];
+    $("ebChips").innerHTML = themes.length > 2 ? themes.map(t => `<button class="chip" data-ebt="${esc(t)}" aria-pressed="${t === S.ebTheme}">${esc(t)}</button>`).join("") : "";
+    $("ebChips").querySelectorAll("[data-ebt]").forEach(c => c.addEventListener("click", () => { S.ebTheme = c.dataset.ebt; renderEbooks(true); }));
+    const q = S.q.trim().toLowerCase();
+    const list = S.ebooks.filter(e => (S.ebTheme === "All" || e.theme === S.ebTheme) && (!q || [e.title, e.author, e.theme].join(" ").toLowerCase().includes(q)));
+    $("ebCount").textContent = S.ebooks.length ? `${list.length} eBook${list.length === 1 ? "" : "s"}` + (q ? ` for “${S.q.trim()}”` : "") : "";
+    if (!S.ebooks.length) { $("ebShelves").innerHTML = '<div class="empty">No eBooks yet – the Learning &amp; Development team is adding them soon.</div>'; return; }
+    if (!list.length) { $("ebShelves").innerHTML = `<div class="empty">No eBooks found${q ? ` for “${esc(S.q.trim())}”` : ""}.</div>`; return; }
+    $("ebShelves").innerHTML = `<div class="grid cols-${S.cols}">${list.map(e => `<button class="card" data-eb="${e.id}" aria-label="${esc(e.title)}">
+      ${cover(e, `<span class="tag file">${e.source ? "FREE" : esc((e.file_type || "pdf").toUpperCase())}</span>`)}<div class="t">${esc(e.title)}</div><div class="a">${esc(e.author || "")}</div></button>`).join("")}</div>`;
+    $("ebShelves").querySelectorAll("[data-eb]").forEach(c => c.addEventListener("click", () => openEbook(+c.dataset.eb)));
+  }
+
+  function openEbook(id) {
+    const e = (S.ebooks || []).find(x => x.id === id); if (!e) return;
+    const hasEmail = validEmail(S.email), canRead = e.can_read !== undefined ? !!e.can_read : (e.file_type || "pdf") === "pdf";
+    const linked = !!e.source;
+    openSheet(`${xBtn}<div class="detail">${cover(e)}<div>
+      <h2>${esc(e.title)}</h2><div class="by">${esc(e.author || "")}</div>
+      <div class="meta">${e.theme ? `<span>${esc(e.theme)}</span>` : ""}<span>${linked ? "EPUB · read in your browser" : esc((e.file_type || "pdf").toUpperCase()) + " · " + fileSize(e.file_size)}</span><span>${linked ? "Free – " + esc(e.source) : "eBook"}</span></div>
+      ${e.description ? `<div class="desc clamp" id="desc">${esc(e.description)}</div>${e.description.length > 380 ? '<button class="more" id="moreBtn">Read more</button>' : ""}` : ""}
+      ${hasEmail ? `<div class="who"><span>Opening as <b>${esc(S.email)}</b></span><button class="link" id="notMe">Not you?</button></div>`
+        : `<div class="email-row" style="margin-bottom:16px"><label class="lbl" for="emailIn">Your work email</label>
+           <input type="email" id="emailIn" inputmode="email" autocomplete="email" placeholder="${esc(C.EMAIL_HINT || "name@company.com")}">
+           <div class="hint">eBooks are for staff only. Asked once – this phone will remember it.</div></div>`}
+      <div class="alert" id="ebAlert"></div>
+      <div class="ebbtns ${canRead ? "" : "one"}">
+        ${canRead ? '<button class="primary" id="ebRead"><span class="spin"></span><span>Read online</span></button>' : ""}
+        <button class="${canRead ? "ghost" : "primary"}" id="ebDown"><span class="spin"></span><span>Download</span></button>
+      </div>
+      <p style="color:var(--muted);font-size:13px;margin:10px 0 0">${linked ? `Public-domain book from ${esc(e.source)}. The download is an EPUB file – it opens in Apple Books, Google Play Books or any eBook app.`
+        : canRead ? "" : "EPUB files open in a reading app such as Apple Books or Google Play Books."}</p>
+    </div></div>`);
+    wireClose();
+    if ($("moreBtn")) $("moreBtn").addEventListener("click", () => { $("desc").classList.remove("clamp"); $("moreBtn").remove(); });
+    if ($("notMe")) $("notMe").addEventListener("click", () => { S.email = ""; store.del("lib_email"); S.my = null; renderHeader(); openEbook(id); });
+    const go2 = async (mode, btn) => {
+      const email = (hasEmail ? S.email : ($("emailIn")?.value || "")).trim().toLowerCase();
+      if (!validEmail(email)) { $("ebAlert").textContent = "Please enter your work email."; $("ebAlert").classList.add("on"); $("emailIn")?.focus(); return; }
+      $("ebAlert").classList.remove("on");
+      // Open the reading tab straight away (phones block tabs opened after a delay), then point it at the file
+      const win = mode === "read" ? window.open("", "_blank") : null;
+      if (win) win.document.write('<p style="font-family:sans-serif;padding:24px;color:#555">Opening your eBook…</p>');
+      btn.disabled = true; btn.classList.add("busy");
+      try {
+        const res = await fetch(C.SUPABASE_URL.replace(/\/$/, "") + "/functions/v1/library-action", {
+          method: "POST", headers: { "Content-Type": "application/json", apikey: C.SUPABASE_ANON_KEY },
+          body: JSON.stringify({ email, action: "ebook", ebook_id: id, mode }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (!out.ok || !out.url) {
+          if (win) win.close();
+          if (out.outcome === "unknown_user") { S.email = ""; store.del("lib_email"); }
+          $("ebAlert").textContent = out.message || "Could not open the file. Please try again."; $("ebAlert").classList.add("on"); return;
+        }
+        if (!hasEmail) { S.email = email; store.set("lib_email", email); loadAll(); }
+        if (win) win.location.href = out.url; else window.location.href = out.url;
+        toast(mode === "read" ? "Opening in a new tab…" : "Your download is starting…");
+      } catch (err) {
+        if (win) win.close();
+        console.error(err); $("ebAlert").textContent = "Could not reach the library system. Check your internet connection."; $("ebAlert").classList.add("on");
+      } finally { btn.disabled = false; btn.classList.remove("busy"); }
+    };
+    if ($("ebRead")) $("ebRead").addEventListener("click", () => go2("read", $("ebRead")));
+    $("ebDown").addEventListener("click", () => go2("download", $("ebDown")));
+  }
+
   // ---------------- navigation ----------------
   function go(hash) { if (location.hash !== hash) history.pushState(null, "", hash || location.pathname + location.search); route(); }
   function route() {
     const h = location.hash;
     $("tabs").classList.toggle("hide", h === "#my");
-    document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === (h === "#suggest" ? "#suggest" : ""))));
-    if (h === "#my") { $("suggest").hidden = true; renderMine(); }
-    else if (h === "#suggest") { $("mine").hidden = true; $("store").hidden = true; $("suggest").hidden = false; renderSuggest(); }
-    else { $("mine").hidden = true; $("suggest").hidden = true; $("store").hidden = false; }
+    const tab = h === "#suggest" || h === "#ebooks" ? h : "";
+    document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+    ["store", "mine", "suggest", "ebooks"].forEach(id => $(id).hidden = true);
+    if (h === "#my") renderMine();
+    else if (h === "#suggest") { $("suggest").hidden = false; renderSuggest(); }
+    else if (h === "#ebooks") { $("ebooks").hidden = false; renderEbooks(); }
+    else $("store").hidden = false;
   }
   document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => { go(b.dataset.tab); window.scrollTo(0, 0); }));
   window.addEventListener("popstate", route);
